@@ -256,27 +256,35 @@ export const createUploadStuffClient = <TFileRouter extends UploadStuffRouter>(
         signal.addEventListener("abort", onAbort, { once: true });
       }
 
-      for (let i = 0; i < preparedFiles.length; i++) {
-        const f = preparedFiles[i]!;
-        const plan = uploadPlan.files[i]!;
-
-        let lastLoaded = 0;
-        opts.onUploadBegin?.({ file: f.name });
-        await uploadFileWithProgress({
-          uploadUrl: plan.uploadUrl,
-          uploadHeaders: plan.uploadHeaders,
-          // Replay the server's signed/stored content type, not the raw file.type, so the
-          // PUT Content-Type matches the presigned signature and S3 verifyUpload.
-          contentType: plan.contentType,
-          file: f,
-          onProgress: (loaded) => {
-            const delta = loaded - lastLoaded;
-            lastLoaded = loaded;
-            reportProgress(delta);
-          },
-          onInitXhr: (xhr) => currentXhrs.push(xhr),
-          signal,
-        });
+      // The files go to storage side by side rather than one after the other:
+      // the batch takes as long as its slowest file, not the sum of them. The
+      // first failure cancels the transfers still running, as the batch fails.
+      try {
+        await Promise.all(
+          preparedFiles.map((f, i) => {
+            const plan = uploadPlan.files[i]!;
+            let lastLoaded = 0;
+            opts.onUploadBegin?.({ file: f.name });
+            return uploadFileWithProgress({
+              uploadUrl: plan.uploadUrl,
+              uploadHeaders: plan.uploadHeaders,
+              // Replay the server's signed/stored content type, not the raw file.type, so the
+              // PUT Content-Type matches the presigned signature and S3 verifyUpload.
+              contentType: plan.contentType,
+              file: f,
+              onProgress: (loaded) => {
+                const delta = loaded - lastLoaded;
+                lastLoaded = loaded;
+                reportProgress(delta);
+              },
+              onInitXhr: (xhr) => currentXhrs.push(xhr),
+              signal,
+            });
+          }),
+        );
+      } catch (e) {
+        abort();
+        throw e;
       }
 
       // The abort signal only governs the byte transfer. With all files in

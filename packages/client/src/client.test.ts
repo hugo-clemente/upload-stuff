@@ -67,7 +67,7 @@ describe("uploadFiles — happy path", () => {
     await expect(completeCall.request.json()).resolves.toEqual({ batchToken: "batch-token-1" });
   });
 
-  it("uploads multiple files sequentially with aggregate progress", async () => {
+  it("uploads multiple files in parallel with aggregate progress", async () => {
     const twoFilePlan = {
       batchToken: "batch-token-2",
       files: [
@@ -92,10 +92,14 @@ describe("uploadFiles — happy path", () => {
       onUploadBegin,
       onUploadProgress,
     });
-    await waitForXhrs(1);
+    // Both transfers start before either one ends.
+    await waitForXhrs(2);
+    expect(MockXHR.instances.map((x) => x.url)).toEqual([
+      "https://storage.example.com/put/1",
+      "https://storage.example.com/put/2",
+    ]);
     MockXHR.instances[0]!.emitProgress(600);
     MockXHR.instances[0]!.respond(200);
-    await waitForXhrs(2);
     MockXHR.instances[1]!.emitProgress(400);
     MockXHR.instances[1]!.respond(200);
     await p;
@@ -103,6 +107,33 @@ describe("uploadFiles — happy path", () => {
     expect(onUploadBegin.mock.calls.map(([a]) => a)).toEqual([{ file: "a.png" }, { file: "b.png" }]);
     // 600/1000 → 60, then 1000/1000 → 100 (plus the leading 0 and final 100).
     expect(onUploadProgress.mock.calls.map(([p]) => p)).toEqual([0, 60, 100, 100]);
+  });
+
+  it("one failed file cancels the others and fails the batch, with no complete", async () => {
+    const twoFilePlan = {
+      batchToken: "batch-token-2",
+      files: [
+        { ...testUploadPlan.files[0]!, uploadUrl: "https://storage.example.com/put/1" },
+        { ...testUploadPlan.files[0]!, id: "file-2", key: "k2", uploadUrl: "https://storage.example.com/put/2" },
+      ],
+    };
+    const { calls } = mockFetch({ init: () => jsonResponse(twoFilePlan) });
+    const onUploadError = vi.fn();
+    const onUploadAborted = vi.fn();
+    const client = makeClient();
+
+    const p = client.uploadFiles("image", [png(100, "a.png"), png(100, "b.png")], {
+      onUploadError,
+      onUploadAborted,
+    });
+    await waitForXhrs(2);
+    MockXHR.instances[0]!.respond(500);
+
+    await expect(p).rejects.toThrow("Upload failed (500)");
+    expect(MockXHR.instances[1]!.aborted).toBe(true);
+    expect(onUploadError).toHaveBeenCalledOnce();
+    expect(onUploadAborted).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.pathname.endsWith("/complete-upload"))).toBe(false);
   });
 
   it("onBeforeUploadBegin can replace the files that get uploaded", async () => {
