@@ -1,5 +1,15 @@
 # docs
 
+## 0.0.4
+
+### Patch Changes
+
+- Updated dependencies [7a0daad]
+  - @upload-stuff/client@0.2.1
+  - @upload-stuff/react@0.2.1
+  - @upload-stuff/core@0.2.1
+  - @upload-stuff/server@0.2.1
+
 ## 0.0.3
 
 ### Patch Changes
