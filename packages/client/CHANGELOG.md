@@ -1,5 +1,12 @@
 # @upload-stuff/client
 
+## 0.2.1
+
+### Patch Changes
+
+- 7a0daad: `uploadFiles` sends the files of a batch to storage in parallel instead of one after the other, so a batch takes as long as its slowest file. The first file that fails cancels the transfers still running, and the batch fails as before.
+  - @upload-stuff/core@0.2.1
+
 ## 0.2.0
 
 ### Minor Changes
